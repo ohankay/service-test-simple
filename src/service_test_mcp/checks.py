@@ -30,8 +30,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 OPERATORS = ("is not empty", "does not contain", "not contains", "contains", "matches", "between",
-             ">=", "<=", "!=", "=", ">", "<", "is empty", "does not exist", "exists", "missing")
-_CANON = {"not contains": "does not contain", "does not exist": "missing"}
+             ">=", "<=", "!=", "==", "=", ">", "<", "is empty", "does not exist", "exists", "missing")
+_CANON = {"not contains": "does not contain", "does not exist": "missing", "==": "="}
 _UNARY = ("is not empty", "is empty", "exists", "missing")
 _MISSING = object()
 _TOKEN = re.compile(r"([^.\[\]]+)|\[(\d+)\]")
@@ -86,6 +86,36 @@ def resolve(body: Any, path: str) -> list[Any]:
     for value in reach(body, path):  # a path that ends on a list means its items
         out.extend(value if isinstance(value, list) else [value])
     return out
+
+
+def missing_part(body: Any, path: str) -> str | None:
+    """The first part of the path that is not in the body ('A.B' when A has no B), or None when the whole path is
+    there - also when it ends on (or runs through) an empty list, so it simply has no values."""
+    current, walked = [body], ""
+    for name, index in _TOKEN.findall(path.strip()):
+        if index:
+            lists = [v for v in current if isinstance(v, list)]
+            nxt = [v[int(index)] for v in lists if int(index) < len(v)]
+            walked += f"[{index}]"
+            if not nxt:
+                return walked if current else None
+        else:
+            items: list[Any] = []
+            for v in current:
+                items.extend(v if isinstance(v, list) else [v])
+            if not items:
+                return None
+            nxt = [i[name] for i in items if isinstance(i, dict) and name in i]
+            walked = f"{walked}.{name}" if walked else name
+            if not nxt:
+                return walked
+        current = nxt
+    return None
+
+
+def _missing_message(path: str, part: str) -> str:
+    where = "" if part == path else f" (there is no '{part}')"
+    return f"'{path}' is not in the response{where}"
 
 
 def _body_path(path: str) -> str:
@@ -207,6 +237,8 @@ def _fold(value: Any) -> str:
 
 def _compare(left: Any, op: str, right: Any) -> bool:
     if op in ("=", "!="):
+        if isinstance(left, bool) and isinstance(right, str) and right.lower() in TRUE_WORDS + FALSE_WORDS:
+            right = right.lower() in TRUE_WORDS
         if isinstance(right, bool):
             text = str(left).lower()
             lb = left if isinstance(left, bool) else (True if text in TRUE_WORDS else False if text in FALSE_WORDS
@@ -300,6 +332,11 @@ def evaluate(c: Check, response: dict[str, Any]) -> dict[str, Any]:
                 out["message"] = f"{len(fails)}/{len(items)} items do not match"
         else:
             if c.count:
+                part = missing_part(body, c.path or "")
+                if part is not None:
+                    out.update(passed=False, actual=None, message=_missing_message(c.path or "", part)
+                               + " - check the field name; a missing field is not counted as 0")
+                    return out
                 n = sum(len(v) if isinstance(v, list) else 1 for v in reach(body, c.path or "") if v is not None)
                 out.update(passed=_apply(c.op or ">=", n, _literal(c.right or "0")), actual=n)
                 return out
@@ -310,10 +347,20 @@ def evaluate(c: Check, response: dict[str, Any]) -> dict[str, Any]:
                 return out
             values = resolve(body, c.path or "")
             if not values:
-                ok = c.op == "is empty"
-                out.update(passed=ok, actual=None)
-                if not ok:
-                    out["message"] = f"'{c.path}' is not in the response"
+                part = missing_part(body, c.path or "")
+                if part is not None:
+                    hint = f" - to check that it is absent write '{c.path} missing'" if c.op == "is empty" else ""
+                    out.update(passed=False, actual=None, message=_missing_message(c.path or "", part) + hint)
+                    return out
+                # the field is there and is an empty list (or the path runs through empty lists)
+                if c.op in ("is empty", "is not empty", "does not contain", "contains"):
+                    out.update(passed=_apply(c.op, [], c.right), actual=[])
+                elif c.op in ("=", "!=") and (c.right or "").replace(" ", "") in ("[]", "{}"):
+                    out.update(passed=c.op == "=", actual=[])
+                else:
+                    out.update(passed=False, actual=[], message=f"'{c.path}' is an empty list - it has no values to "
+                                                                 f"compare (use 'count {c.path} >= 1' or "
+                                                                 f"'{c.path} is empty')")
                 return out
             right = _literal(c.right) if c.right is not None else None
             bad = [v for v in values if not _apply(c.op or "=", v, right)]

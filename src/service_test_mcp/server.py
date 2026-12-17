@@ -13,8 +13,10 @@ stdio for VS Code, or streamable HTTP for other agents.
 
 from __future__ import annotations
 
+import difflib
 import json
 import logging
+import re
 import threading
 import traceback
 from collections import OrderedDict
@@ -22,7 +24,7 @@ from typing import Any, Callable
 
 import anyio
 from mcp.server.fastmcp import FastMCP
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 
 from . import checks, client, connection, trace
 from .chain import Chain
@@ -53,7 +55,30 @@ a terminal, PowerShell, curl or Invoke-WebRequest for these calls - use these to
 - A long result is shortened (the response body first); the complete request and response are in trace_file.
 """
 
-mcp = FastMCP("archi-service-test", instructions=INSTRUCTIONS)
+class _Server(FastMCP):
+    """FastMCP that refuses parameters a tool does not have (they would otherwise be dropped without a word, e.g.
+    'body' instead of 'json_body') and takes a single assertion line given as text instead of a list."""
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        tool = self._tool_manager.get_tool(name)
+        if tool is not None and isinstance(arguments, dict):
+            known = list((tool.parameters or {}).get("properties") or {})
+            unknown = [k for k in arguments if k not in known]
+            if unknown:
+                hints = {k: difflib.get_close_matches(k, known, n=2, cutoff=0.4) or None for k in unknown}
+                if "body" in hints:
+                    hints["body"] = ["json_body", "text_body", "form"]
+                error = {"success": False, "error": {
+                    "type": "UnknownParameter",
+                    "message": f"{name} has no parameter {', '.join(repr(k) for k in unknown)}; nothing was sent",
+                    "did_you_mean": {k: v for k, v in hints.items() if v}, "parameters": known}}
+                return [TextContent(type="text", text=json.dumps(error, ensure_ascii=False))]
+            if isinstance(arguments.get("assertions"), str):
+                arguments = {**arguments, "assertions": [arguments["assertions"]]}
+        return await super().call_tool(name, arguments)
+
+
+mcp = _Server("archi-service-test", instructions=INSTRUCTIONS)
 RESULT_LIMIT = int(env_setting("STM_RESULT_CHARS", "STM_SONUC_SINIR", "8000") or 8000)
 KEPT_RESPONSES = 100
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -92,6 +117,32 @@ def _response(rid: str) -> dict[str, Any] | None:
 
 def _render(value: Any, used: dict[str, Any]) -> Any:
     return _chain.render(value, _response, used)
+
+
+_NEAR_TEMPLATE = re.compile(r"\$\{\s*([A-Za-z_][\w.\-\[\]]*)\s*\}|(?<![{])\{\s*([A-Za-z_][\w.\-\[\]]*)\s*\}(?![}])")
+
+
+def _template_warnings(value: Any) -> list[str]:
+    """Variables written as {name} or ${name} instead of {{name}}: they would go out as plain text."""
+    found: list[str] = []
+
+    def walk(v: Any) -> None:
+        if isinstance(v, str):
+            for m in _NEAR_TEMPLATE.finditer(v):
+                name = m.group(1) or m.group(2)
+                head = name.split(".", 1)[0]
+                if head in _chain.variables or re.fullmatch(r"r\d+|last", head):
+                    text = f"'{m.group(0)}' went out as plain text; write {{{{{name}}}}} to put in the value"
+                    if text not in found:
+                        found.append(text)
+        elif isinstance(v, dict):
+            for item in v.values():
+                walk(item)
+        elif isinstance(v, list):
+            for item in v:
+                walk(item)
+    walk(value)
+    return found
 
 
 def _target(stored: dict[str, Any]) -> dict[str, Any]:
@@ -208,9 +259,12 @@ async def send_request(method: str, url: str, headers: dict[str, Any] | None = N
         used: dict[str, Any] = {}
         r_url, r_headers, r_query, r_json, r_text, r_form, r_auth, r_assertions = _render(
             [url, headers, query, json_body, text_body, form, auth, assertions], used)
+        warnings = _template_warnings([r_url, r_headers, r_query, r_json, r_text, r_form, r_auth])
         stored = client.send(method, r_url, r_headers, r_query, r_json, r_text, r_form, r_auth, timeout_s, proxy,
                              verify_tls, follow_redirects, cookies=_chain.cookies)
         out: dict[str, Any] = {"success": "response" in stored, "response_id": _keep(stored)}
+        if warnings:
+            out["warnings"] = warnings
         if used:
             out["variables_used"] = used
         taken, problems = _chain.extract(extract, stored)
@@ -226,6 +280,8 @@ async def send_request(method: str, url: str, headers: dict[str, Any] | None = N
         head = {k: out[k] for k in ("success", "result") if k in out}
         if problem:
             head["problem"] = problem
+        if warnings:
+            head["warnings"] = warnings
         out = {**head, **out}
         # the trace file: everything, nothing shortened - the assertions with their whole values, the raw response
         record = _view({**out, **_assertion_block(r_assertions, stored, short=False)})
@@ -244,6 +300,8 @@ async def assert_response(assertions: list[str], response_id: str | None = None)
     Lines such as "status = 200", "duration < 2 s", "header Content-Type contains json", "Field = value",
     "count List >= 1", "for each List: A <= B". Every assertion comes back with check, passed, expected, actual."""
     def run() -> dict[str, Any]:
+        if not assertions:
+            raise ValueError("give at least one assertion, e.g. [\"status = 200\"]")
         with _lock:
             if not _responses:
                 raise ValueError("no response yet: send a request with send_request first")

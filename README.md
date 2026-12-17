@@ -52,6 +52,10 @@ for each FXRateModelList: CurrencyBid <= CurrencyAsk                     Items[0
 
 Diğer işleçler: `=`, `!=`, `>`, `>=`, `<`, `<=`, `contains`, `does not contain`, `is empty`, `missing`. Alan yolları yanıttaki alan adlarının noktayla birleşimidir; listeler otomatik gezilir, `[0]` bir öğeyi seçer. Gövdede `status` ya da `duration` adlı bir alan varsa `body.status` diye yazılır. Sayılar sayı, tarihler tarih olarak karşılaştırılır (`today-7`, `28.10.2026`, `2026-10-28`).
 
+Yanlış yazılmış bir alan hiçbir zaman geçmez: yanıtta olmayan bir alan için `count X = 0` ve `X is empty` kalır ve hangi kısmın olmadığını söyler (olmadığını sınamak için `X missing`). Alan varsa ve boş listeyse `X is empty`, `X = []` ve `count X = 0` geçer. `==`, `=` ile aynıdır.
+
+Araçlar zayıf modellerin hatalarını sessizce yutmaz: aracın olmayan bir parametresi (ör. `json_body` yerine `body`) istek gönderilmeden reddedilir ve doğrusu önerilir; `{ad}` ya da `${ad}` diye yazılan bir değişken `warnings` ile bildirilir; `timeout_s` 0 ya da eksi olamaz; tek bir assertion liste yerine metin olarak da verilebilir.
+
 Her assertion ayrı ayrı döner; geçenler de:
 
 ```json

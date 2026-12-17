@@ -141,7 +141,9 @@ def send(method: str, url: str, headers: dict[str, Any] | None = None,
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ConfigError(f"'{url}' is not an http(s) address")
     check_host(parts.hostname)
-    timeout = float(timeout_s or env_setting("STM_TIMEOUT_S", default="30") or 30)
+    timeout = float(timeout_s if timeout_s is not None else env_setting("STM_TIMEOUT_S", default="30") or 30)
+    if timeout <= 0:
+        raise ConfigError(f"timeout_s must be more than 0 seconds (got {timeout_s})")
     send_headers = {str(k): str(v) for k, v in headers.items()}
     lower = {k.lower() for k in send_headers}
     data: Any = None
