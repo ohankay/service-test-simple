@@ -1,11 +1,5 @@
-"""Normalization rules - SOAP and REST responses end up in the same shape so assertions use one path syntax.
-
-* SOAP (zeep) objects become dicts keyed by the element's local name (namespaces dropped).
-* Elements that may repeat (maxOccurs > 1) are always lists, even with one item (zeep behaviour).
-* xsd:decimal / JSON numbers with a fraction are ``Decimal`` internally (no float rounding in assertions).
-* Dates and times become ISO-8601 strings; ``base64Binary`` becomes a base64 string; ``xsd:any`` content an XML string.
-* Missing optional elements are ``null``.
-"""
+"""JSON helpers: numbers with a fraction stay ``Decimal`` (no float rounding in assertions), dates become ISO-8601
+strings, bytes base64, and everything else something JSON can carry."""
 
 from __future__ import annotations
 
@@ -32,13 +26,6 @@ def normalize(obj: Any) -> Any:
         return {str(k): normalize(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple, set)):
         return [normalize(v) for v in obj]
-    tag = getattr(obj, "tag", None)
-    if tag is not None and hasattr(obj, "iterchildren"):  # lxml element (xsd:any)
-        from lxml import etree
-
-        return etree.tostring(obj, encoding="unicode")
-    if hasattr(obj, "__values__"):  # zeep CompoundValue that escaped serialize_object
-        return {k: normalize(v) for k, v in obj.__values__.items()}
     return str(obj)
 
 

@@ -1,209 +1,128 @@
-# service-test-mcp-simple (`service-test-mcp`)
+# archi-service-test-mcp (`service-test-mcp`)
 
-**WCF/SOAP ve REST servislerini test etmek** için MCP sunucusu. VS Code'da GitHub Copilot (Agent modu, custom agent'lar) ile ya da VS Code'dan bağımsız herhangi bir MCP istemcisi / AI ajanıyla kullanılır. [sql-mcp-simple](https://github.com/ohankay/sql-mcp-simple) ve [mongo-mcp-simple](https://github.com/ohankay/mongo-mcp-simple) ile aynı yaklaşım: ajan servis çağrılarını PowerShell / `Invoke-WebRequest` / curl çalıştırmadan, doğrudan bu sunucunun araçlarıyla yapar.
+**AI ajanlarının API ve servislere istek atıp yanıtları test edebildiği bir MCP sunucusu.** Ajan (VS Code'da GitHub Copilot ya da kurum içi bir LLM ile çalışan bağımsız ajan) MCP'ye bağlanır; herhangi bir API'ye veya servise (REST, SOAP/WCF, HTTP üzerinden çalışan her şey) isteği MCP aracılığıyla gönderir ve yanıtı alır. İsterse yanıt üzerinde assertion da yaptırır. **Assertion'ları MCP değerlendirir**, ajan yalnızca sonuçlarını alır; böylece geçti/kaldı kararı LLM'e değil, deterministik koda bağlıdır.
 
-| | |
-|---|---|
-| SOAP / WCF | WSDL keşfi, operasyon şeması ve örnek parametre, çağrı, SOAP fault (code/message/detail), ham zarf (isteğe bağlı). SOAP 1.1/1.2, `basicHttpBinding`, mesaj güvenliksiz `wsHttpBinding`, WS-Addressing |
-| REST | Tüm HTTP metotları, JSON/metin/form gövde, OpenAPI/Swagger keşfi |
-| Kimlik doğrulama | **Windows oturumu** (Kerberos/NTLM, şifresiz), NTLM, basic, bearer, API key, WS-Security UsernameToken, istemci sertifikası |
-| Senaryolar | YAML; SOAP ve REST adımları aynı dosyada, `extract` ile adımlar arası değişken zinciri (token, id), `{{env.x}}` ortam test verisi, `{{secret.STM_SECRET_X}}`, `{{$uuid}}` vb. |
-| Assertion'lar | Sunucu içinde, deterministik: `fault`, `status`, `responseTimeMs`, `header`, JSON Schema, JSONPath + 17 operatör (`equals`, `numeric` (Decimal, tolerans), `in`, `matches`, `count`, `type`, `all: true` ...). Türkçe büyük/küçük harf (I/ı, İ/i) duyarlı |
-| Güvenlik | Host allowlist (WSDL import'ları ve yönlendirmeler dahil), prod ortam adları reddedilir, mutating operasyon engeli, maskeleme (TCKN checksum, IBAN, kart Luhn, telefon, e-posta, şifre/token alanları), JSONL denetim logu, şifreler hiçbir çıktıda görünmez |
-| Bağımsız kullanım | `service-test-agent` (OpenAI uyumlu her model: kurum içi Qwen/vLLM, Ollama, Azure OpenAI), MCP over HTTP (token korumalı), `--run` ile AI'sız CI koşusu ve JUnit raporu |
-| Kurulum | **Offline**: Windows x64 ve x86 (32-bit) için Python 3.10–3.14 tekerlekleri zip içinde |
+Servis kataloğu, servis tanımı ya da test tanım dosyası yoktur: ajan isteği doğrudan adresi, metodu, başlıkları ve gövdesiyle gönderir.
 
-## Neden EDR / DLP ajanlarını daha az tetikler?
-
-Her servis çağrısında `powershell.exe` açılıp `Invoke-WebRequest` ile elle birleştirilmiş SOAP zarfları göndermek, script-block logging, AMSI ve EDR kurallarının tam olarak izlediği davranıştır. `service-test-mcp` ise VS Code'un **bir kez** başlattığı tek bir Python sürecidir; çağrı başına alt süreç açmaz, komut satırında URL, gövde veya şifre bulunmaz, bağlantılar yeniden kullanılır.
-
-> Dürüst not: Hiçbir araç, kurumunuzdaki güvenlik ürünlerinin hiçbir şey raporlamayacağını garanti edemez. Gerekirse BT ekibinizden yalnızca bu `service-test-mcp.exe` yolu için istisna isteyin; bu, "her çağrıda PowerShell" istisnasından çok daha dar ve savunulabilir bir istisnadır.
-
-## Kurulum (Windows, internet gerekmez)
-
-1. Python'unuza uygun paketi indirip bir klasöre açın:
-   - **64-bit Python:** [service-test-mcp-simple-windows-x64.zip](https://github.com/ohankay/service-test-mcp-simple/raw/main/release/service-test-mcp-simple-windows-x64.zip)
-   - **32-bit Python:** [service-test-mcp-simple-windows-x86.zip](https://github.com/ohankay/service-test-mcp-simple/raw/main/release/service-test-mcp-simple-windows-x86.zip)
-
-   Python'unuzun kaç bit olduğunu `py -c "import struct; print(struct.calcsize('P')*8)"` gösterir.
-2. Klasörü VS Code'da açın, Copilot Chat → **Agent** moduna şunu yazın:
-   `KURULUM_REHBERI.md dosyasını oku ve "Ajan için kurulum adımları" bölümünü sırayla uygula.`
-
-Elle kurulum: zip klasöründe `install.cmd` çalıştırın → `%USERPROFILE%\.service-test-mcp\Scripts\service-test-mcp.exe`.
-
-İnternet varsa:
-
-```bat
-py -m venv %USERPROFILE%\.service-test-mcp
-%USERPROFILE%\.service-test-mcp\Scripts\pip install --prefer-binary "service-test-mcp-simple @ git+https://github.com/ohankay/service-test-mcp-simple.git"
-```
-
-### Hemen denemek için: demo servisler
-
-Zip içindeki `demo` klasöründe WCF tarzı bir SOAP servisi ve bir REST API'ye karşı hazır `services.yaml` ve 3 senaryo var:
-
-```bat
-%USERPROFILE%\.service-test-mcp\Scripts\service-test-mcp.exe --demo-server
-rem baska bir terminalde:
-set STM_CONFIG=C:\Araclar\service-test-mcp-simple\demo\services.yaml
-%USERPROFILE%\.service-test-mcp\Scripts\service-test-mcp.exe --run C:\Araclar\service-test-mcp-simple\demo\scenarios
-```
-
-## VS Code'a ekleme
-
-`Ctrl+Shift+P` → **MCP: Open User Configuration**:
-
-```json
-{
-  "inputs": [
-    { "type": "promptString", "id": "stm-pw-ntlm", "description": "Servis kullanicisi sifresi", "password": true }
-  ],
-  "servers": {
-    "service-test": {
-      "type": "stdio",
-      "command": "${userHome}\\.service-test-mcp\\Scripts\\service-test-mcp.exe",
-      "env": {
-        "STM_CONFIG": "${userHome}\\.service-test-mcp\\services.yaml",
-        "STM_PW_NTLM": "${input:stm-pw-ntlm}"
-      }
-    }
-  }
-}
-```
-
-Şifreyi VS Code bir kez sorar ve güvenli deposunda saklar. Hiçbir dosyaya düz metin olarak yazılmaz. Custom agent için `.github/agents/service-tester.agent.md` (`tools: ['service-test/*', ...]`), terminale kaçmayı önlemek için `templates/copilot-instructions.md`, hazır görevler için `.github/prompts/` kullanılabilir.
-
-## Servis kataloğu (`services.yaml`)
-
-```yaml
-default_environment: test
-environments:
-  test:
-    verify_tls: true            # veya kurum CA dosyası: C:\certs\kurum-ca.pem
-    allow_mutating: false
-    variables: { test_musteri_no: "1234567" }   # senaryoda {{env.test_musteri_no}}
-services:
-  HesapServisi:
-    protocol: soap
-    wsdl: { test: https://sunucu-test/HesapServisi.svc?wsdl }
-    auth: { type: windows }     # şifresiz, oturum açmış Windows kullanıcısı
-    mutating_operations: [TransferYap, "*Sil"]
-  OdemeApi:
-    protocol: rest
-    base_url: { test: https://api-test.sirket.local/odeme/v1 }
-    openapi: { test: https://api-test.sirket.local/odeme/v1/swagger.json }
-    auth: { type: bearer, token_env: STM_TOKEN_API }
-```
-
-Tüm seçenekler: [`bundle/templates/services.yaml`](bundle/templates/services.yaml). Bir servis hatalı tanımlıysa yalnızca o servis "broken" görünür, diğerleri çalışır. `prod`, `production`, `prd`, `canli`, `live` adlı ortamlar reddedilir. İstekler yalnızca o servisin o ortam için yapılandırılmış host'larına gidebilir; WSDL farklı bir adres yayınlıyorsa (`endpoint` veya `allowed_hosts` ile) açıkça izin verilmelidir.
+> "https://api-test.example.com/accounts/1001 adresine GET at; status 200 olsun, IBAN TR ile başlasın, bakiye boş olmasın."
+>
+> "Login servisine POST at, dönen token ile hesap listesini çek; en az bir hesap gelsin."
 
 ## Araçlar
 
 | Araç | Ne yapar |
 |---|---|
-| `list_services` | Servisler, ortamlar, varsayılan ortam, hatalı tanımlar |
-| `describe_service` | SOAP: port/binding, adres, operasyonlar. REST: base URL, OpenAPI operasyonları |
-| `describe_operation` | Girdi/çıktı şeması, `example_params` (SOAP) veya OpenAPI ayrıntısı (REST) |
-| `check_service` | Operasyon çağırmadan bağlantı testi (WSDL yükleme / base URL) |
-| `soap_call` | SOAP operasyonu çağırır; `extract` ile yanıttan oturum değişkeni saklar |
-| `rest_call` | REST çağrısı; `path`, `headers`, `body` içinde `{{değişken}}` |
-| `session_variables` | `extract` ile saklanan değişkenleri gösterir/temizler (maskeli) |
-| `check_last_response` | Son çağrının yanıtına assertion'ları uygular |
-| `validate_scenario` | Senaryo dosyası/klasörü/metni: yapı, servis adları, assertion sözdizimi, JSONPath, tanımsız değişkenler |
-| `run_scenario` | Tek senaryo (dosya veya satır içi YAML) |
-| `run_test_suite` | Klasördeki tüm senaryolar, etiket filtresi, JUnit raporu |
-| `reload_config` | `services.yaml` değişince yeniden okur |
+| `send_request` | Tek bir HTTP isteği gönderir: `method`, `url`, `headers`, `query`, gövde (`json_body`, `text_body` ya da `form`), `auth`, `assertions`. Gönderilen isteği olduğu gibi, yanıtı (durum, başlıklar, gövde, süre) ve bir `response_id` döner. |
+| `assert_response` | Daha önce alınmış bir yanıt üzerinde (`response_id`, varsayılan son yanıt) assertion'ları değerlendirir. |
+| `check_connection` | Bir adrese giden her yolu (şu anki, doğrudan, Windows/tarayıcının seçtiği proxy) adım adım sınar (DNS → TCP → TLS → HTTP) ve nerede koptuğunu söyler. |
+| `variables` | Zincirli isteklerin kullandığı değerleri ve sunucuların bıraktığı çerezleri gösterir; başlangıç değeri verir (`set`) ya da yeni bir akış için hepsini temizler (`clear`). |
 
-Maskelenen değerler (`***1326`) modele geri yazdırılamaz; token ve id'ler `extract` ile saklanıp `{{token}}` olarak kullanılır. Assertion'lar ve `extract` her zaman gerçek değerlerle çalışır.
+**REST:** `json_body` ile JSON gövde, `query` ile query parametreleri, `form` ile form alanları.
+**SOAP / WCF:** servis adresine `POST`, zarf `text_body` olarak ve `SOAPAction` başlığıyla. XML yanıt alanlara çevrilir (namespace'ler atılır, öznitelikler `@ad`); assertion'lar JSON'daki gibi yazılır: `Envelope.Body.LoginResponse.LoginResult.Token is not empty`.
+**Kimlik doğrulama (`auth`):** `bearer`, `basic`, `api_key`, `ntlm`, `windows` (oturum açmış Windows kullanıcısı, şifresiz).
 
-## Senaryo formatı
+## Zincirli istekler
 
-```yaml
-id: login-bakiye
-title: Login -> bakiye -> hesap detayı
-tags: [smoke]
-steps:
-  - name: Login
-    service: HesapServisi          # SOAP: operation + params
-    operation: Login
-    params: { kullaniciAdi: "{{env.kullanici}}", sifre: "{{secret.STM_SECRET_TEST_SIFRE}}" }
-    assert:
-      - fault: none
-      - path: $.Token
-        notEmpty: true
-    extract: { token: $.Token, musteriNo: $.MusteriNo }
-  - name: Bakiye
-    service: HesapServisi
-    operation: GetBakiye
-    params: { token: "{{token}}", musteriNo: "{{musteriNo}}" }
-    assert:
-      - path: $.ToplamBakiyeTRY
-        numeric: { gte: 0 }
-      - path: $.Hesaplar.Hesap[*].Iban
-        matches: "^TR\\d{24}$"
-        all: true
-  - name: Hesap detayı
-    service: OdemeApi              # REST: method + path (+ query, headers, body)
-    method: GET
-    path: /hesaplar/{{musteriNo}}
-    headers: { Authorization: "Bearer {{token}}" }
-    assert:
-      - status: 200
-      - schema: schemas/hesap.json
+Bir yanıttaki değer bir sonraki isteğe, onun yanıtındaki değer de bir sonrakine gider (login → token → hesap listesi → hesap detayı gibi). Değerleri ajan elle kopyalamaz; sunucu taşır:
+
+- **`extract`** değeri yanıttan alıp adlandırır: `{"token": "access_token"}` (gövde yolu), `{"next": "header Location"}`, `{"code": "status"}`, `{"otp": "regex Code: (\\d{6})"}` (ham metinde düzenli ifade).
+- **`{{ad}}`** sonraki isteklerin adresinde, başlıklarında, query'sinde, gövdesinde, `auth`'unda ve assertion'larında kullanılır. `{{token.alan}}` nesnenin içindeki alanı, `{{r3.Alan}}` / `{{last.Alan}}` önceki bir yanıtı doğrudan okur (`r3.status`, `r3.header.Ad`, `r3.raw` da olur). Tek başına yazılan şablon tipini korur (sayı sayı kalır).
+- **Çerezler** sunucu boyunca saklanır ve aynı servise sonraki isteklerde geri gönderilir; çerezle oturum tutan servisler de zincirde çalışır.
+
+Her sonuç hangi değerin isteğe konduğunu (`variables_used`) ve yanıttan ne alındığını (`extracted`) açıkça gösterir; iz dosyasında da yazar. Örnek (SOAP login → SOAP bakiye → REST hesap detayı):
+
+```
+send_request(POST .../HesapServisi.svc, text_body=<Login...>, extract={"token": "Envelope.Body.LoginResponse.LoginResult.Token"})
+send_request(POST .../HesapServisi.svc, text_body=<GetBakiye><token>{{token}}</token>...</GetBakiye>,
+             extract={"account": "Envelope.Body.GetBakiyeResponse.GetBakiyeResult.Hesaplar.Hesap[0].HesapNo"})
+send_request(GET .../api/hesaplar/{{account}}, auth={"type": "bearer", "token": "{{token}}"}, assertions=["status = 200"])
 ```
 
-Assertion referansı: `fault: none | any | {code, message_contains}`, `status: 200 | [200, 201] | {gte: 200, lt: 300}`, `responseTimeMs: {lt: 2000}`, `header: Content-Type` + `contains`, `schema: dosya.json`, ve `path: <JSONPath>` + bir operatör: `equals`, `notEquals`, `equalsIgnoreCase`, `contains`, `notContains`, `startsWith`, `endsWith`, `matches`, `in`, `notIn`, `exists`, `notEmpty`, `isNull`, `type` (`string`, `number`, `integer`, `decimal`, `boolean`, `object`, `array`, `null`, `date`, `datetime`), `numeric` (`eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `tolerance`), `count`, `length`, `schema`. `all: true` her eşleşmeye uygular, `message:` hata metnine eklenir. Bir adım başarısız olursa sonraki adımlar atlanır (`continue_on_failure: true` hariç).
+## Assertion'lar
 
-SOAP yanıtları JSON'a normalize edilir: namespace'ler düşer, `maxOccurs > 1` elemanlar her zaman listedir, `xsd:decimal` Decimal olarak karşılaştırılır, tarihler ISO-8601 metindir.
+Assertion'lar kısa satırlardır ve MCP sunucusunda değerlendirilir:
 
-## VS Code'dan bağımsız kullanım
+```
+status = 200                         status < 400                        status between 200 and 299
+duration < 2 s                       header Content-Type contains json   body contains Success
+Success = true                       count AccountGroups.Accounts >= 1   Value.CustomerName is not empty
+AccountGroups.Accounts.IBANNumber matches ^TR\d{24}$                     Amount between 1 and 1000
+for each FXRateModelList: CurrencyBid <= CurrencyAsk                     Items[0].Id exists
+```
 
-**Hazır ajan** (`service-test-agent`, ek paket gerekmez): OpenAI uyumlu herhangi bir chat-completions sunucusuna bağlanır, MCP sunucusunu kendisi başlatır.
+Diğer işleçler: `=`, `!=`, `>`, `>=`, `<`, `<=`, `contains`, `does not contain`, `is empty`, `missing`. Alan yolları yanıttaki alan adlarının noktayla birleşimidir; listeler otomatik gezilir, `[0]` bir öğeyi seçer. Gövdede `status` ya da `duration` adlı bir alan varsa `body.status` diye yazılır. Sayılar sayı, tarihler tarih olarak karşılaştırılır (`today-7`, `28.10.2026`, `2026-10-28`).
+
+Her assertion ayrı ayrı döner; geçenler de:
+
+```json
+{"check": "count AccountGroups.Accounts >= 1", "passed": true, "expected": "count >= 1", "actual": 2}
+```
+
+Sonuç `success`, `result` (`passed` / `failed`) ve bir sorun varsa `problem` ile başlar: ilk kalan assertion'ı beklenen ve gerçek değeriyle ya da isteğin hangi aşamada koptuğunu söyler. `assertion_summary` toplam / geçen / kalan sayısını verir.
+
+## Şeffaflık
+
+- **Gönderilen istek olduğu gibi döner:** tam URL, oturumun eklediği başlıklar dahil bütün başlıklar, gövde, zaman aşımı, kullanılan proxy ve nereden geldiği, TLS ayarı.
+- **Hata olduğunda** hatanın türü (`kind`), aşaması (`phase`: DNS, TCP bağlantısı, TLS el sıkışması, proxy, yanıt beklerken ...), tam neden zinciri (`chain`) ve olası nedenler (`likely_causes`) gelir. Sunucunun kendi kodunda beklenmeyen bir hata olursa dosya ve satır (`location`) da döner.
+- **İz dosyası:** Her `send_request` ve `assert_response` çağrısının tamamı `trace_file` yolundaki JSON dosyasına yazılır: kısaltılmamış istek ve yanıt, yanıtın ham metni (`response.raw`), her assertion'ın tam değeriyle sonucu. Klasör: `%USERPROFILE%\.service-test-mcp\traces\`. Dosyaların hepsi saklanır; isterseniz `STM_TRACE_KEEP` ile bir üst sınır verilir.
+- **Boyut:** Ajanlar uzun araç sonuçlarını kestiği için sonuç 8000 karakteri (`STM_RESULT_CHARS`) geçmez. Önce yanıt gövdesi biçimi korunarak kısaltılır, sonra başlıklar; assertion'lar hiçbir zaman kısaltılmaz.
+
+## Her şey açık
+
+Hiçbir değer gizlenmez veya maskelenmez: şifreler, token'lar, `Authorization` başlığı ve yanıttaki bütün veriler sonuçta ve iz dosyasında gönderildiği ve geldiği gibi görünür. Şifre ve token istekte doğrudan yazılır (gövdede, başlıkta ya da `auth` içinde).
+
+## Ayarlar
+
+Hepsi isteğe bağlı; `mcp.json` içinde sunucunun `env` bölümüne yazılır.
+
+| Ortam değişkeni | Ne |
+|---|---|
+| `STM_PROXY` | Varsayılan proxy: adres, `none` (doğrudan) ya da `auto` (tarayıcı gibi, Windows PAC). Yoksa `HTTPS_PROXY` / Windows sabit proxy'si. İstek başına `proxy` ile de verilir. |
+| `STM_VERIFY_TLS` | `true` / `false` / kurum CA dosyasının (.pem) yolu; istek başına `verify_tls` |
+| `STM_TIMEOUT_S` | Varsayılan zaman aşımı (30); istek başına `timeout_s` |
+| `STM_ALLOWED_HOSTS`, `STM_BLOCKED_HOSTS` | İsteklerin gidebileceği / asla gidemeyeceği adresler (virgülle, joker karakterli; ör. `*.prod.company.local`) |
+| `STM_RESULT_CHARS` | Bir araç sonucunun en fazla uzunluğu (8000) |
+| `STM_TRACE_KEEP` | Saklanacak iz dosyası sayısı (varsayılan 0: hepsi) |
+| `STM_HOME` | Veri klasörü (varsayılan `%USERPROFILE%\.service-test-mcp`; iz dosyaları burada) |
+
+## Kurulum ve VS Code
+
+1. Python'unuza uygun zip'i (`release/archi-service-test-mcp-windows-x64.zip` ya da `-x86.zip`) bir klasöre açın.
+2. Klasörü VS Code'da açın ve Copilot Chat → **Agent** moduna şunu yazın: `INSTALL_GUIDE.md dosyasını oku ve "Ajan için kurulum adımları" bölümünü sırayla uygula.` Ya da elle `install.cmd` çalıştırın.
+3. `Ctrl+Shift+P` → **MCP: Open User Configuration**:
+   ```json
+   { "servers": { "archi-service-test": { "type": "stdio",
+       "command": "${userHome}\\.service-test-mcp\\Scripts\\service-test-mcp.exe" } } }
+   ```
+
+Copilot custom agent: `.github/agents/service-tester.agent.md`. Bu dosya, bağımsız ajanın da kullandığı tek talimat kaynağından (`src/service_test_mcp/prompts/service-tester.md`) üretilir.
+
+## Demo (hiçbir yere bağlanmadan)
 
 ```bat
-set STM_AGENT_BASE_URL=http://qwen.sirket.local:8000/v1
-set STM_AGENT_MODEL=qwen2.5-72b-instruct
-set STM_CONFIG=%USERPROFILE%\.service-test-mcp\services.yaml
-service-test-agent --check
-service-test-agent --prompt "HesapServisi Login operasyonu icin pozitif ve negatif senaryo yaz ve kostur" --output rapor.md
-service-test-agent            &rem interaktif sohbet
+service-test-mcp --demo-server
 ```
 
-Model sunucusunda tool calling açık olmalı (vLLM + Qwen: `--enable-auto-tool-choice --tool-call-parser hermes`). Azure OpenAI için `STM_AGENT_AZURE_API_VERSION`, anahtar için `STM_AGENT_API_KEY`.
+`http://127.0.0.1:8899` üzerinde yerel bir REST API (`POST /api/auth/token`, Bearer token ile `GET /api/hesaplar/{no}`) ve bir SOAP servisi (`POST /HesapServisi.svc`: `Login`, `GetBakiye`) açar. Demo kullanıcısı: `demo` / `Demo123!`.
 
-**Kendi ajanınız / framework'ünüz:** MCP sunucusunu stdio ile (`service-test-mcp.exe`) veya HTTP ile başlatın:
+## Bağımsız ajan
 
 ```bat
-set STM_HTTP_TOKEN=uzun-rastgele-bir-deger
-service-test-mcp --transport http --host 0.0.0.0 --port 8765
+set STM_AGENT_BASE_URL=http://llm.company.local:8000/v1
+set STM_AGENT_MODEL=company-model
+service-test-agent --prompt "http://127.0.0.1:8899/api/auth/token adresine demo kullanıcısıyla POST at, status 200 olsun" --output report.md
 ```
 
-Uç nokta `http://sunucu:8765/mcp`, istemci `Authorization: Bearer <token>` gönderir (yerel olmayan adreste token zorunludur). LangChain/LangGraph (`langchain-mcp-adapters`), Semantic Kernel, Claude Desktop ve diğer MCP istemcileri doğrudan bağlanır; allowlist, maskeleme, mutating engeli ve denetim logu her istemci için aynen geçerlidir.
-
-**AI'sız koşu (CI, zamanlanmış görev):**
-
-```bat
-service-test-mcp --run D:\testler\senaryolar --env test --tags smoke --junit sonuc.xml --report sonuc.json
-```
-
-Çıkış kodu: `0` hepsi geçti, `1` başarısız senaryo var, `2` yapılandırma/senaryo hatası.
-
-## Bilinmesi gerekenler
-
-* **Desteklenmeyen WCF binding'leri:** `netTcpBinding`, `netNamedPipeBinding` ve SecureConversation'lı mesaj güvenliği (`wsHttpBinding` varsayılanı) Python'dan çağrılamaz. Test ortamında ek bir `basicHttpBinding` endpoint'i istemek en temiz yoldur. Birden çok port varsa SOAP 1.1 port'u tercih edilir; `port_name` ile seçilebilir.
-* **Maskeleme varsayılanları:** TCKN (checksum ile), TR IBAN, kart numarası (Luhn ile), cep telefonu, e-posta ve şifre/token/secret/cvv/pin alanları. Müşteri ve hesap numaraları varsayılan olarak maskelenmez (test akışında gerekli); `masking.fields` ile eklenir, `masking.unmask_fields` ile çıkarılır.
-* **Denetim logu:** `%USERPROFILE%\.service-test-mcp\logs\audit-YYYYMMDD.jsonl`; her çağrı için kullanıcı, servis, operasyon, ortam, durum, süre ve maskeli gövde.
-* Çıktılar varsayılan olarak 20.000 karakterle sınırlıdır (`max_response_chars`); büyük yanıtlarda assertion veya `extract` kullanın.
+Ajan MCP sunucusunu kendisi başlatır (ya da `--mcp-url` ile çalışan bir sunucuya, HTTP üzerinden bağlanır). Model sunucusunda tool calling açık olmalıdır. Diğer ajanlar için: `service-test-mcp --transport http` (`http://127.0.0.1:8765/mcp`; dış adreste `STM_HTTP_TOKEN` zorunlu).
 
 ## Geliştirme
 
 ```bash
 pip install -e ".[dev]"
-pytest -v                                 # demo servislere karşı birim, entegrasyon, stdio/HTTP e2e ve ajan testleri
-pip install uv && python scripts/build_bundle.py   # release/*.zip (x64 + x86, Python 3.10-3.14)
+pytest -v
+python scripts/sync_agent_files.py                 # ajan talimatı değişince
+pip install uv && python scripts/build_bundle.py   # release/*.zip
 ```
-
-PyPI'da 32-bit Python 3.14 için PyYAML tekerleği olmadığından `vendor/` altında saf Python bir PyYAML tekerleği bulunur (`PYYAML_FORCE_LIBYAML=0 pip wheel pyyaml==6.0.3`); yalnızca ikili tekerlek olmayan hedefte kullanılır.
 
 ## Lisans
 

@@ -1,14 +1,14 @@
-"""Shared fixtures: the local demo services on a free port and a services.yaml pointing to them."""
+"""Shared fixtures: the local demo services on a free port, a clean environment for every test."""
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
-from pathlib import Path
+import socket
+import threading
 
 import pytest
-
-ROOT = Path(__file__).resolve().parent.parent
-DEMO = ROOT / "examples" / "demo"
 
 
 @pytest.fixture(scope="session")
@@ -20,39 +20,48 @@ def demo_port():
     server.shutdown()
 
 
-def write_config(tmp: Path, port: int, extra: str = "") -> Path:
-    text = (DEMO / "services.yaml").read_text(encoding="utf-8").replace("127.0.0.1:8899", f"127.0.0.1:{port}")
-    cfg = tmp / "services.yaml"
-    cfg.write_text(text + extra, encoding="utf-8")
-    (tmp / "schemas").mkdir(exist_ok=True)
-    (tmp / "schemas" / "hesap-detay.json").write_text((DEMO / "schemas" / "hesap-detay.json").read_text("utf-8"),
-                                                       encoding="utf-8")
-    scen = tmp / "scenarios"
-    scen.mkdir(exist_ok=True)
-    for f in (DEMO / "scenarios").glob("*.yaml"):
-        (scen / f.name).write_text(f.read_text("utf-8"), encoding="utf-8")
-    return cfg
-
-
 @pytest.fixture()
-def demo_config(tmp_path, demo_port, monkeypatch):
-    cfg = write_config(tmp_path, demo_port)
-    monkeypatch.setenv("STM_CONFIG", str(cfg))
+def base(demo_port):
+    return f"http://127.0.0.1:{demo_port}"
+
+
+@pytest.fixture(autouse=True)
+def _clean(tmp_path, monkeypatch):
+    """No STM_* setting leaks in from the machine; traces go to the test's folder; the server forgets everything."""
+    from service_test_mcp import server
+
+    for key in [k for k in os.environ if k.startswith("STM_")]:
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("STM_HOME", str(tmp_path / "home"))
-    return cfg
-
-
-@pytest.fixture()
-def engine(demo_config):
-    from service_test_mcp.engine import Engine
-
-    e = Engine()
-    assert e.load_error is None, e.load_error
-    yield e
-    e.close()
+    server.reset()
+    yield
+    server.reset()
 
 
 def clean_env(**extra: str) -> dict[str, str]:
+    """Environment for a server started as a subprocess."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("STM_")}
     env.update(extra)
     return env
+
+
+def call(coro) -> dict:
+    return json.loads(asyncio.run(coro))
+
+
+def silent_server() -> socket.socket:
+    """Accepts connections and never answers (timeouts)."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(8)
+    held = []
+    threading.Thread(target=lambda: [held.append(sock.accept()) for _ in range(8)], daemon=True).start()
+    return sock
+
+
+def free_port() -> int:
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port

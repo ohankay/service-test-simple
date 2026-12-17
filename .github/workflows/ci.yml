@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --prefer-binary -e ".[dev]"
-      - name: Tests (demo SOAP + REST services, stdio + HTTP e2e, agent with a fake LLM)
+      - name: Tests (assertions, requests to demo SOAP + REST services, stdio + HTTP e2e, agent with a fake LLM)
         run: pytest -v
 
   windows:
@@ -33,9 +33,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           architecture: ${{ matrix.arch }}
-      - run: pip install --prefer-binary --find-links vendor -e ".[dev]"
-      - name: Dependency check (pywin32 / SSPI / lxml)
+      - run: pip install --prefer-binary -e ".[dev]"
+      - name: Dependency check (pywin32 / SSPI)
         run: |
           pip check
-          python -c "import pywintypes, requests_negotiate_sspi, lxml.etree, zeep, yaml, struct; print('deps OK', struct.calcsize('P') * 8, 'bit')"
+          python -c "import pywintypes, requests_negotiate_sspi, struct; print('deps OK', struct.calcsize('P') * 8, 'bit')"
       - run: pytest -v

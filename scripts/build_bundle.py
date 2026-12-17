@@ -1,16 +1,13 @@
 """Build the offline Windows install bundles:
 
-    release/service-test-mcp-simple-windows-x64.zip   (64-bit Python)
-    release/service-test-mcp-simple-windows-x86.zip   (32-bit Python)
+    release/archi-service-test-mcp-windows-x64.zip   (64-bit Python)
+    release/archi-service-test-mcp-windows-x86.zip   (32-bit Python)
 
     pip install uv && python scripts/build_bundle.py [x64|x86]
 
-Each zip contains the service-test-mcp-simple wheel, every dependency wheel for its architecture and
-CPython 3.10-3.14 (so installation works without internet), install.cmd, the agent install guide,
-VS Code templates and the demo (services.yaml + scenarios).
-
-PyPI has no 32-bit wheel of PyYAML for Python 3.14; vendor/PyYAML-*-py3-none-any.whl is the pure-Python build
-(PYYAML_FORCE_LIBYAML=0 pip wheel pyyaml) and is used only where no binary wheel exists.
+Each zip contains the archi-service-test-mcp wheel, every dependency wheel for its architecture and
+CPython 3.10-3.14 (so installation works without internet), install.cmd, the agent install guide and the
+VS Code templates.
 """
 
 from __future__ import annotations
@@ -26,13 +23,11 @@ from packaging.utils import canonicalize_name, parse_wheel_filename
 
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON_VERSIONS = ("3.10", "3.11", "3.12", "3.13", "3.14")
-TOP = "service-test-mcp-simple"
+TOP = "archi-service-test-mcp"
 
 # Packages that must be in every bundle (the Windows-only ones are the easy ones to lose).
-REQUIRED = ("service-test-mcp-simple", "mcp", "zeep", "lxml", "requests", "requests-ntlm", "requests-negotiate-sspi",
-            "pywin32", "pyyaml", "jsonpath-ng", "cryptography", "sspilib", "click", "uvicorn", "pydantic-core")
-# Wheels we build ourselves when PyPI has none for a target (pure-Python PyYAML for 32-bit Python 3.14).
-VENDOR = ROOT / "vendor"
+REQUIRED = ("archi-service-test-mcp", "mcp", "requests", "requests-ntlm", "requests-negotiate-sspi", "pywin32",
+            "cryptography", "sspilib", "click", "uvicorn", "pydantic-core")
 
 # arch -> (uv target triple, pip platform tag, extras to install)
 ARCHES = {
@@ -53,7 +48,7 @@ def _windows_requirements(arch: str, version: str, out: Path) -> Path:
     req = out / f"requirements-{arch}-{version}.txt"
     cmd = ["uv", "pip", "compile", str(ROOT / "pyproject.toml"), "--python-platform", triple,
            "--python-version", version, "--only-binary", ":all:", "--no-header", "--no-annotate",
-           "-q", "-o", str(req), "--find-links", str(VENDOR)]
+           "-q", "-o", str(req)]
     for extra in extras:
         cmd += ["--extra", extra]
     subprocess.run(cmd, check=True)
@@ -93,7 +88,7 @@ def _pip(*args: str) -> None:
 
 def build(arch: str) -> Path:
     _, platform_tag, _ = ARCHES[arch]
-    out = ROOT / "release" / f"service-test-mcp-simple-windows-{arch}.zip"
+    out = ROOT / "release" / f"archi-service-test-mcp-windows-{arch}.zip"
     with tempfile.TemporaryDirectory() as tmp:
         wheelhouse = Path(tmp) / "wheelhouse"
         wheelhouse.mkdir()
@@ -101,7 +96,7 @@ def build(arch: str) -> Path:
         for version in PYTHON_VERSIONS:
             req = _windows_requirements(arch, version, Path(tmp))
             _pip("download", "-r", str(req), "--no-deps", "--platform", platform_tag, "--python-version",
-                 version, "--only-binary=:all:", "--find-links", str(VENDOR), "-d", str(wheelhouse))
+                 version, "--only-binary=:all:", "-d", str(wheelhouse))
         for version in PYTHON_VERSIONS:
             _verify(wheelhouse, Path(tmp) / f"requirements-{arch}-{version}.txt", arch, version)
 
@@ -109,14 +104,12 @@ def build(arch: str) -> Path:
         if out.exists():
             out.unlink()
         files: list[tuple[Path, str]] = [
-            (ROOT / "bundle" / "KURULUM_REHBERI.md", "KURULUM_REHBERI.md"),
+            (ROOT / "bundle" / "INSTALL_GUIDE.md", "INSTALL_GUIDE.md"),
             (ROOT / "bundle" / "install.cmd", "install.cmd"),
             (ROOT / "README.md", "README.md"),
             (ROOT / "LICENSE", "LICENSE"),
         ]
         files += [(p, f"templates/{p.name}") for p in sorted((ROOT / "bundle" / "templates").iterdir())]
-        demo = ROOT / "examples" / "demo"
-        files += [(p, f"demo/{p.relative_to(demo).as_posix()}") for p in sorted(demo.rglob("*")) if p.is_file()]
         files += [(p, f"wheelhouse/{p.name}") for p in sorted(wheelhouse.iterdir())]
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr(f"{TOP}/bundle_arch.txt", arch)  # read by install.cmd

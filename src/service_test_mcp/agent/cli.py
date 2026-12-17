@@ -1,19 +1,19 @@
 """``service-test-agent`` - a terminal agent that tests services through service-test-mcp, without VS Code.
 
     service-test-agent                                   interactive chat
-    service-test-agent --prompt "HesapServisi Login'i test et"
-    service-test-agent --prompt-file gorev.txt --output rapor.md
+    service-test-agent --prompt "POST https://api.example.com/login ile giris yap, token geldigini kontrol et"
+    service-test-agent --prompt-file task.txt --output report.md
     service-test-agent --mcp-url http://testsrv:8765/mcp ...  use a running MCP server (HTTP) instead of starting one
     service-test-agent --check                           test the LLM connection and list the MCP tools
 
 LLM settings (environment variables or flags):
-    STM_AGENT_BASE_URL          http://qwen.sirket.local:8000/v1  |  http://localhost:11434/v1 (Ollama)
+    STM_AGENT_BASE_URL          http://llm.company.local:8000/v1  |  http://localhost:11434/v1 (Ollama)
     STM_AGENT_MODEL             qwen2.5-72b-instruct
     STM_AGENT_API_KEY           (optional) bearer key; for Azure OpenAI the api-key
     STM_AGENT_AZURE_API_VERSION (optional) e.g. 2024-10-21 -> Azure OpenAI deployment URL style
     STM_AGENT_VERIFY_TLS        true | false | path to CA bundle
     STM_AGENT_SYSTEM_PROMPT     (optional) path to a text file replacing the default system prompt
-The MCP server it starts reads the usual STM_CONFIG / service secrets from the same environment.
+The MCP server it starts reads the STM_* settings from the same environment.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from typing import Any
 
 import anyio
 
+from ..server import TOOL_NAMES
 from .core import DEFAULT_SYSTEM_PROMPT, Agent, AgentConfig, mcp_session
 from .llm import LLMConfig, LLMError
 
@@ -65,9 +66,11 @@ def build_config(args: argparse.Namespace) -> AgentConfig:
     llm = LLMConfig(base_url=base_url, model=model, api_key=api_key,
                     azure_api_version=os.environ.get("STM_AGENT_AZURE_API_VERSION") or None,
                     temperature=args.temperature, verify_tls=_verify(os.environ.get("STM_AGENT_VERIFY_TLS")))
-    return AgentConfig(llm=llm, mcp_url=args.mcp_url or os.environ.get("STM_AGENT_MCP_URL") or None,
-                       mcp_token=os.environ.get("STM_HTTP_TOKEN") or None, system_prompt=system_prompt,
-                       max_steps=args.max_steps)
+    cfg = AgentConfig(llm=llm, mcp_url=args.mcp_url or os.environ.get("STM_AGENT_MCP_URL") or None,
+                      mcp_token=os.environ.get("STM_HTTP_TOKEN") or None, system_prompt=system_prompt,
+                      max_steps=args.max_steps, allowed_tools=list(TOOL_NAMES))
+    cfg.server_env = dict(os.environ)
+    return cfg
 
 
 async def _check(cfg: AgentConfig) -> int:
@@ -119,14 +122,14 @@ async def _main(args: argparse.Namespace) -> int:
                         text = await anyio.to_thread.run_sync(input, "\nsen> ")
                     except (EOFError, KeyboardInterrupt):
                         break
-                    if text.strip().lower() in ("exit", "quit", "cik", "çık"):
+                    if text.strip().lower() in ("exit", "quit"):
                         break
                     if not text.strip():
                         continue
                     try:
                         answer = await agent.ask(text)
                     except LLMError as exc:
-                        print(f"[LLM hatası] {exc}", flush=True)
+                        print(f"[LLM error] {exc}", flush=True)
                         continue
                     answers.append(answer)
                     print(f"\nagent> {answer}", flush=True)
@@ -138,7 +141,7 @@ async def _main(args: argparse.Namespace) -> int:
     if args.output:
         lines = []
         for item in agent.transcript:
-            lines += [f"## Soru\n\n{item['question']}\n", f"## Yanıt\n\n{item['answer']}\n"]
+            lines += [f"## Question\n\n{item['question']}\n", f"## Answer\n\n{item['answer']}\n"]
         Path(args.output).write_text("\n".join(lines), encoding="utf-8")
     if args.transcript:
         Path(args.transcript).write_text(json.dumps(agent.messages, ensure_ascii=False, indent=2, default=str),

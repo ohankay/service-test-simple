@@ -1,7 +1,9 @@
-## Servis testleri
+## API and service tests
 
-- SOAP/WCF ve REST servis cagrilarinda terminal, PowerShell, curl veya `Invoke-WebRequest` KULLANMA; `service-test`
-  MCP araclarini kullan (`list_services`, `describe_operation`, `soap_call`, `rest_call`, `check_last_response`).
-- Tekrarlanacak kontrolleri `scenarios/` altina YAML senaryo olarak yaz, `validate_scenario` ile dogrula,
-  `run_scenario` / `run_test_suite` ile kostur.
-- Maskelenmis degerleri (`***`) tahmin etme; token ve id'leri `extract` ile sakla ve `{{degisken}}` olarak kullan.
+- Do NOT use a terminal, PowerShell, curl or `Invoke-WebRequest` for requests to APIs or services; use the
+  `archi-service-test` MCP tools: `send_request`, `assert_response`, `check_connection`.
+- Give the checks as `assertions` lines (`status = 200`, `count Items >= 1`, `Field = value`, `for each LIST: A <= B`
+  ...): the MCP server evaluates them. Report every assertion (check, expected, actual, passed), not only the result.
+- Nothing is hidden: passwords, tokens and headers go into the request as given and are shown as sent.
+- When a request fails, show `problem`, the error `phase`, `chain`, `likely_causes` and `trace_file`; for timeouts and
+  connection errors run `check_connection`.

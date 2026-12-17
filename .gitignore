@@ -15,3 +15,4 @@ htmlcov/
 # runtime output
 reports/
 logs/
+!examples/**/logs/

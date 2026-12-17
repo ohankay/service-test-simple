@@ -1,7 +1,7 @@
 name: Windows bundle
 
 # Tests the committed download packages on real Windows, for 64-bit and 32-bit Python:
-#   release/service-test-mcp-simple-windows-x64.zip, release/service-test-mcp-simple-windows-x86.zip
+#   release/archi-service-test-mcp-windows-x64.zip, release/archi-service-test-mcp-windows-x86.zip
 # freshness vs. source, offline install with install.cmd on every supported Python, MCP stdio
 # smoke test and wrong-architecture detection.
 # Rebuild the zips with: pip install uv && python scripts/build_bundle.py
@@ -28,16 +28,18 @@ jobs:
           norm = lambda b: b.replace(b"\r\n", b"\n")
           stale = []
           for arch in ("x64", "x86"):
-              outer = zipfile.ZipFile(f"release/service-test-mcp-simple-windows-{arch}.zip")
+              outer = zipfile.ZipFile(f"release/archi-service-test-mcp-windows-{arch}.zip")
               names = outer.namelist()
-              if outer.read("service-test-mcp-simple/bundle_arch.txt").decode() != arch:
+              if outer.read("archi-service-test-mcp/bundle_arch.txt").decode() != arch:
                   stale.append(f"{arch}: bundle_arch.txt")
-              for f in ("install.cmd", "KURULUM_REHBERI.md"):
-                  if norm(outer.read(f"service-test-mcp-simple/{f}")) != norm(pathlib.Path("bundle", f).read_bytes()):
+              for f in ("install.cmd", "INSTALL_GUIDE.md"):
+                  if norm(outer.read(f"archi-service-test-mcp/{f}")) != norm(pathlib.Path("bundle", f).read_bytes()):
                       stale.append(f"{arch}: {f}")
-              whl = next(n for n in names if n.startswith("service-test-mcp-simple/wheelhouse/service_test_mcp_simple-"))
+              whl = next(n for n in names if n.startswith("archi-service-test-mcp/wheelhouse/archi_service_test_mcp-"))
               inner = zipfile.ZipFile(io.BytesIO(outer.read(whl)))
-              for src in pathlib.Path("src/service_test_mcp").rglob("*.py"):
+              for src in sorted(pathlib.Path("src/service_test_mcp").rglob("*")):
+                  if src.suffix not in (".py", ".md"):
+                      continue
                   rel = src.relative_to("src").as_posix()
                   if norm(inner.read(rel)) != norm(src.read_bytes()):
                       stale.append(f"{arch}: {src}")
@@ -60,7 +62,7 @@ jobs:
           architecture: ${{ matrix.arch }}
       - name: Unzip
         shell: pwsh
-        run: Expand-Archive release\service-test-mcp-simple-windows-${{ matrix.arch }}.zip -DestinationPath C:\bundle
+        run: Expand-Archive release\archi-service-test-mcp-windows-${{ matrix.arch }}.zip -DestinationPath C:\bundle
       - name: Offline install with install.cmd (no network to PyPI)
         shell: cmd
         env:
@@ -68,7 +70,7 @@ jobs:
           STM_PYTHON: python
           PIP_INDEX_URL: http://127.0.0.1:9/blocked
         run: |
-          cd /d C:\bundle\service-test-mcp-simple
+          cd /d C:\bundle\archi-service-test-mcp
           call install.cmd
           if errorlevel 1 exit /b 1
       - name: Smoke test (CLI + MCP stdio handshake)
@@ -78,14 +80,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & C:\stmcp\Scripts\service-test-agent.exe --help | Out-Null
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          & C:\stmcp\Scripts\service-test-mcp.exe --check | Out-String | Write-Output
-          if ($LASTEXITCODE -ne 1) { Write-Error "--check without config must exit 1"; exit 1 }
           Start-Process -FilePath C:\stmcp\Scripts\service-test-mcp.exe -ArgumentList "--demo-server" -WindowStyle Hidden
           Start-Sleep -Seconds 3
-          $env:STM_CONFIG = "C:\bundle\service-test-mcp-simple\demo\services.yaml"
-          & C:\stmcp\Scripts\service-test-mcp.exe --run C:\bundle\service-test-mcp-simple\demo\scenarios --junit C:\stmcp\junit.xml
-          if ($LASTEXITCODE -ne 0) { Write-Error "demo scenarios failed"; exit 1 }
-          Remove-Item Env:STM_CONFIG
           @'
           import asyncio, json, struct
           from mcp import ClientSession, StdioServerParameters
@@ -96,9 +92,11 @@ jobs:
               async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
                   await s.initialize()
                   tools = {t.name for t in (await s.list_tools()).tools}
-                  assert len(tools) == 12, tools
-                  res = json.loads((await s.call_tool("soap_call", {"service": "x", "operation": "y"})).content[0].text)
-                  assert res["success"] is False and "No services configured" in res["error"]["message"], res
+                  assert tools == {"send_request", "assert_response", "check_connection", "variables"}, tools
+                  res = json.loads((await s.call_tool("send_request", {
+                      "method": "GET", "url": "http://127.0.0.1:8899/api/", "proxy": "none",
+                      "assertions": ["status = 200"]})).content[0].text)
+                  assert res["result"] == "passed", res
               print("stdio OK,", len(tools), "tools,", struct.calcsize("P") * 8, "bit")
 
           asyncio.run(main())
@@ -115,8 +113,8 @@ jobs:
           STM_PYTHON: python
         run: |
           if "${{ matrix.arch }}"=="x64" (set OTHER=x86) else (set OTHER=x64)
-          powershell -Command "Expand-Archive release\service-test-mcp-simple-windows-%OTHER%.zip -DestinationPath C:\other"
-          cd /d C:\other\service-test-mcp-simple
+          powershell -Command "Expand-Archive release\archi-service-test-mcp-windows-%OTHER%.zip -DestinationPath C:\other"
+          cd /d C:\other\archi-service-test-mcp
           call install.cmd
           if not "%ERRORLEVEL%"=="14" ( echo expected exit code 14, got %ERRORLEVEL% & exit /b 1 )
           echo wrong-architecture check OK

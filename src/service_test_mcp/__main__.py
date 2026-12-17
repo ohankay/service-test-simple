@@ -2,16 +2,12 @@
 
     service-test-mcp                         MCP server over stdio (what VS Code starts)
     service-test-mcp --transport http        MCP server over streamable HTTP (http://127.0.0.1:8765/mcp)
-    service-test-mcp --check [--service X]   configuration + connectivity report
-    service-test-mcp --run scenarios/ [--env test] [--tags smoke] [--junit out.xml]
-                                             run scenarios without any AI (CI / scheduled runs)
-    service-test-mcp --demo-server           local demo SOAP + REST services (port 8899) for trying it out
+    service-test-mcp --demo-server           local demo SOAP + REST services (port 8899) to try it without real ones
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import os
 import sys
@@ -19,114 +15,15 @@ import sys
 from . import __version__
 
 
-def _print(obj: object) -> None:
-    from .normalize import dumps
-
-    text = json.dumps(json.loads(dumps(obj)), indent=2, ensure_ascii=False)
-    try:
-        print(text)
-    except UnicodeEncodeError:  # old Windows consoles
-        print(text.encode("ascii", "backslashreplace").decode("ascii"))
-
-
-def _check(service: str | None, environment: str | None) -> int:
-    from .engine import Engine
-
-    report: dict = {"version": __version__, "python": sys.version.split()[0],
-                    "bits": 64 if sys.maxsize > 2 ** 32 else 32}
-    engine = Engine()
-    report["config_file"] = engine.settings.path
-    if engine.load_error:
-        report["config_error"] = engine.load_error
-        _print(report)
-        return 2
-    if not engine.settings.services and not engine.settings.broken:
-        report["note"] = "No services configured (set STM_CONFIG or create %USERPROFILE%\\.service-test-mcp\\services.yaml)."
-        _print(report)
-        return 1
-    report["environments"] = list(engine.settings.environments)
-    report["default_environment"] = engine.settings.default_environment
-    services: dict = {}
-    names = [service] if service else list(engine.settings.services)
-    for name in names:
-        try:
-            svc, env = engine.resolve(name, environment)
-            if svc.protocol == "soap":
-                info = engine.soap.describe_service(svc, env)
-                services[svc.name] = {"ok": True, "protocol": "soap", "environment": env.name,
-                                      "address": info["address"], "operations": len(info["operations"])}
-            else:
-                res = engine.rest.call(svc, env, "GET", "")
-                services[svc.name] = {"ok": res.get("error") is None, "protocol": "rest", "environment": env.name,
-                                      "http_status": res.get("status"), **({"error": res["error"]}
-                                                                           if res.get("error") else {})}
-        except Exception as exc:  # noqa: BLE001
-            services[name] = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
-    for name, why in engine.settings.broken.items():
-        services[name] = {"ok": False, "error": why}
-    report["services"] = engine.view(services)
-    _print(report)
-    return 0 if all(v.get("ok") for v in services.values()) else 1
-
-
-def _run(path: str, environment: str | None, tags: str | None, junit: str | None, verbosity: str,
-         report_path: str | None) -> int:
-    from .engine import Engine
-    from .scenario.model import ScenarioError
-    from .scenario.runner import Runner
-
-    engine = Engine()
-    if engine.load_error:
-        print(f"config error: {engine.load_error}", file=sys.stderr)
-        return 2
-    try:
-        out = Runner(engine).run(path, None, environment, None,
-                                 [t.strip() for t in tags.split(",")] if tags else None, verbosity, junit)
-    except ScenarioError as exc:
-        _print({"valid": False, "problems": exc.problems})
-        return 2
-    view = engine.view(out, 10_000_000)
-    if report_path:
-        from .normalize import dumps
-
-        with open(report_path, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(json.loads(dumps(view)), indent=2, ensure_ascii=False))
-    for r in view["results"]:
-        mark = "PASS" if r["passed"] else "FAIL"
-        print(f"[{mark}] {r['id']} ({r.get('duration_ms', 0):.0f} ms)")
-        for s in r.get("steps", []):
-            if s.get("status") in ("failed", "error"):
-                print(f"       step '{s['name']}': {s.get('error') or s.get('status')}")
-                for c in s.get("assertions", []):
-                    if not c.get("passed"):
-                        print(f"         - {json.dumps(c.get('assertion'), ensure_ascii=False, default=str)}: "
-                              f"{c.get('message')} (actual: {json.dumps(c.get('actual'), ensure_ascii=False, default=str)[:200]})")
-                for err in s.get("extract_errors", []):
-                    print(f"         - extract {err}")
-        if r.get("error"):
-            print(f"       {r['error']}")
-    s = view["summary"]
-    print(f"\n{s['passed']}/{s['scenarios']} scenarios passed in {s['duration_ms'] / 1000:.1f}s"
-          + (f" - JUnit: {out['junit']}" if out.get("junit") else ""))
-    return 0 if s["failed"] == 0 and s["scenarios"] > 0 else 1
-
-
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="service-test-mcp", description="MCP server for SOAP/WCF and REST testing")
+    parser = argparse.ArgumentParser(prog="service-test-mcp",
+                                     description="MCP server: send requests to APIs and services, assert on responses")
     parser.add_argument("--version", action="version", version=f"service-test-mcp {__version__}")
-    parser.add_argument("--check", action="store_true", help="check configuration and connectivity, then exit")
-    parser.add_argument("--service", help="with --check: only this service")
-    parser.add_argument("--env", help="environment for --check / --run (default: default_environment)")
-    parser.add_argument("--run", metavar="PATH", help="run scenario file/folder without an agent, then exit")
-    parser.add_argument("--tags", help="with --run: comma separated tags")
-    parser.add_argument("--junit", help="with --run: write a JUnit XML report")
-    parser.add_argument("--report", help="with --run: write the full JSON report")
-    parser.add_argument("--verbosity", default="failures", choices=("summary", "failures", "full"))
     parser.add_argument("--transport", default="stdio", choices=("stdio", "http"),
                         help="stdio (VS Code) or http (streamable HTTP for other agents)")
     parser.add_argument("--host", default=os.environ.get("STM_HTTP_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("STM_HTTP_PORT", "8765")))
-    parser.add_argument("--demo-server", action="store_true", help="start the local demo SOAP + REST services")
+    parser.add_argument("--demo-server", action="store_true", help="start the local demo services")
     parser.add_argument("--demo-port", type=int, default=8899)
     parser.add_argument("--log-level", default="WARNING", help="stderr log level (default WARNING)")
     args = parser.parse_args(argv)
@@ -138,10 +35,6 @@ def main(argv: list[str] | None = None) -> int:
 
         serve_forever(args.demo_port)
         return 0
-    if args.check:
-        return _check(args.service, args.env)
-    if args.run:
-        return _run(args.run, args.env, args.tags, args.junit, args.verbosity, args.report)
     if args.transport == "http":
         from .server import run_http
 

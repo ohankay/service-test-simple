@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 
+
 TNS = "http://tempuri.org/"
 SOAP_ENV = "http://schemas.xmlsoap.org/soap/envelope/"
 USERS = {"demo": {"password": "Demo123!", "musteriNo": "1000001", "ad": "Ayşe Yılmaz", "tckn": "10000000146"}}
@@ -181,17 +182,17 @@ def _user_for(token: str | None) -> dict[str, Any] | None:
 
 
 def _soap(xml: bytes) -> tuple[int, bytes]:
-    from lxml import etree
+    import xml.etree.ElementTree as etree
 
     try:
         root = etree.fromstring(xml)
-    except etree.XMLSyntaxError:
+    except etree.ParseError:
         return 400, _fault("Client", "Geçersiz XML")
     body = root.find(f"{{{SOAP_ENV}}}Body")
     if body is None or len(body) == 0:
         return 400, _fault("Client", "SOAP Body bulunamadı")
     req = body[0]
-    op = etree.QName(req).localname
+    op = req.tag.rsplit("}", 1)[-1]
 
     def arg(name: str) -> str:
         el = req.find(f"{{{TNS}}}{name}")
@@ -240,7 +241,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _json(self, status: int, obj: Any) -> None:
-        self._send(status, json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8"),
+        self._send(status, json.dumps(obj, ensure_ascii=False,
+                                      default=lambda o: float(o) if isinstance(o, Decimal) else str(o)).encode("utf-8"),
                    "application/json; charset=utf-8")
 
     def _bearer(self) -> dict[str, Any] | None:
@@ -299,7 +301,7 @@ def start(port: int = 0, host: str = "127.0.0.1") -> ThreadingHTTPServer:
 
 def serve_forever(port: int = 8899, host: str = "127.0.0.1") -> None:
     server = ThreadingHTTPServer((host, port), _Handler)
-    print(f"Demo services on http://{host}:{port}  (SOAP: /HesapServisi.svc?wsdl  REST: /api/)  Ctrl+C to stop",
+    print(f"Demo services on http://{host}:{port}  (SOAP: /HesapServisi.svc  REST: /api/)  Ctrl+C to stop",
           flush=True)
     try:
         server.serve_forever()

@@ -1,8 +1,8 @@
 """Agent loop: LLM (OpenAI-compatible) <-> MCP tools of service-test-mcp.
 
 The agent talks to the MCP server exactly like VS Code does - over stdio (it starts ``service-test-mcp`` itself) or
-over streamable HTTP (``--mcp-url http://host:8765/mcp``) - so every guard (allowlist, masking, mutating block,
-audit log) applies to it as well.
+over streamable HTTP (``--mcp-url http://host:8765/mcp``) - so the same settings (host allow / block lists, proxy,
+TLS) apply to it as well.
 """
 
 from __future__ import annotations
@@ -18,19 +18,14 @@ import anyio
 
 from .llm import ChatClient, LLMConfig, mcp_tools_to_openai
 
-DEFAULT_SYSTEM_PROMPT = """\
-You are a senior QA engineer who tests WCF/SOAP and REST services of a bank on TEST environments.
-Work only through the service-test tools; you have no terminal.
-Method:
-1. list_services, then describe_service / describe_operation to learn inputs and outputs before calling.
-2. Explore with soap_call / rest_call. Keep tokens and ids with extract={"name": "$.path"} and reuse them as {{name}}.
-3. Verify with check_last_response (assertions are evaluated by the tool, not by you).
-4. When asked for a test, produce a YAML scenario (steps, assert, extract), validate it with validate_scenario
-   (content=...) and run it with run_scenario (content=...). Report the result honestly: passed/failed per step
-   and the failed assertions with expected vs actual.
-Rules: never guess values that are masked (***); never try production; do not call mutating operations unless the
-user explicitly asks. Answer in the user's language, concisely.
-"""
+def _default_prompt() -> str:
+    """The agent instructions are kept in one file, shared with the VS Code custom agent (sync_agent_files.py)."""
+    from importlib.resources import files
+
+    return files("service_test_mcp").joinpath("prompts", "service-tester.md").read_text(encoding="utf-8")
+
+
+DEFAULT_SYSTEM_PROMPT = _default_prompt()
 
 
 @dataclass
