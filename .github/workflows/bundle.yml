@@ -1,7 +1,7 @@
 name: Windows bundle
 
 # Tests the committed download packages on real Windows, for 64-bit and 32-bit Python:
-#   release/archi-service-test-mcp-windows-x64.zip, release/archi-service-test-mcp-windows-x86.zip
+#   release/service-test-simple-windows-x64.zip, release/service-test-simple-windows-x86.zip
 # freshness vs. source, offline install with install.cmd on every supported Python, MCP stdio
 # smoke test and wrong-architecture detection.
 # Rebuild the zips with: pip install uv && python scripts/build_bundle.py
@@ -28,14 +28,14 @@ jobs:
           norm = lambda b: b.replace(b"\r\n", b"\n")
           stale = []
           for arch in ("x64", "x86"):
-              outer = zipfile.ZipFile(f"release/archi-service-test-mcp-windows-{arch}.zip")
+              outer = zipfile.ZipFile(f"release/service-test-simple-windows-{arch}.zip")
               names = outer.namelist()
-              if outer.read("archi-service-test-mcp/bundle_arch.txt").decode() != arch:
+              if outer.read("service-test-simple/bundle_arch.txt").decode() != arch:
                   stale.append(f"{arch}: bundle_arch.txt")
               for f in ("install.cmd", "INSTALL_GUIDE.md"):
-                  if norm(outer.read(f"archi-service-test-mcp/{f}")) != norm(pathlib.Path("bundle", f).read_bytes()):
+                  if norm(outer.read(f"service-test-simple/{f}")) != norm(pathlib.Path("bundle", f).read_bytes()):
                       stale.append(f"{arch}: {f}")
-              whl = next(n for n in names if n.startswith("archi-service-test-mcp/wheelhouse/archi_service_test_mcp-"))
+              whl = next(n for n in names if n.startswith("service-test-simple/wheelhouse/service_test_simple-"))
               inner = zipfile.ZipFile(io.BytesIO(outer.read(whl)))
               for src in sorted(pathlib.Path("src/service_test_mcp").rglob("*")):
                   if src.suffix not in (".py", ".md"):
@@ -62,7 +62,7 @@ jobs:
           architecture: ${{ matrix.arch }}
       - name: Unzip
         shell: pwsh
-        run: Expand-Archive release\archi-service-test-mcp-windows-${{ matrix.arch }}.zip -DestinationPath C:\bundle
+        run: Expand-Archive release\service-test-simple-windows-${{ matrix.arch }}.zip -DestinationPath C:\bundle
       - name: Offline install with install.cmd (no network to PyPI)
         shell: cmd
         env:
@@ -70,7 +70,7 @@ jobs:
           STM_PYTHON: python
           PIP_INDEX_URL: http://127.0.0.1:9/blocked
         run: |
-          cd /d C:\bundle\archi-service-test-mcp
+          cd /d C:\bundle\service-test-simple
           call install.cmd
           if errorlevel 1 exit /b 1
       - name: Smoke test (CLI + MCP stdio handshake)
@@ -113,8 +113,8 @@ jobs:
           STM_PYTHON: python
         run: |
           if "${{ matrix.arch }}"=="x64" (set OTHER=x86) else (set OTHER=x64)
-          powershell -Command "Expand-Archive release\archi-service-test-mcp-windows-%OTHER%.zip -DestinationPath C:\other"
-          cd /d C:\other\archi-service-test-mcp
+          powershell -Command "Expand-Archive release\service-test-simple-windows-%OTHER%.zip -DestinationPath C:\other"
+          cd /d C:\other\service-test-simple
           call install.cmd
           if not "%ERRORLEVEL%"=="14" ( echo expected exit code 14, got %ERRORLEVEL% & exit /b 1 )
           echo wrong-architecture check OK

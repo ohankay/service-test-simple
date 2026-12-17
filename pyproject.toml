@@ -3,7 +3,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "archi-service-test-mcp"
+name = "service-test-simple"
 version = "3.0.0"
 description = "MCP server through which AI agents send requests to any API or service (REST, SOAP, anything over HTTP) and have assertions on the responses evaluated by the server: everything shown as sent and received, full request/response traces, connection diagnosis (DNS, proxy, TLS). Works from VS Code Copilot and from a standalone agent."
 readme = "README.md"

@@ -1,6 +1,6 @@
 @echo off
 rem ---------------------------------------------------------------------------
-rem  archi-service-test-mcp - offline installation (Windows x64 or x86/32-bit, Python 3.10 - 3.14)
+rem  service-test-simple - offline installation (Windows x64 or x86/32-bit, Python 3.10 - 3.14)
 rem  Usage:     install.cmd            -> installs under %USERPROFILE%\.service-test-mcp
 rem             set STM_INSTALL_HOME=D:\x  -> to install into another folder
 rem             set STM_PYTHON=C:\Python312\python.exe -> to use a specific Python
@@ -13,7 +13,7 @@ if "%STM_INSTALL_HOME%"=="" set "STM_INSTALL_HOME=%USERPROFILE%\.service-test-mc
 rem Architecture of the package (bundle_arch.txt is written by the build): x64 or x86
 set "ARCH=x64"
 if exist "%HERE%bundle_arch.txt" set /p ARCH=<"%HERE%bundle_arch.txt"
-set "PKG=archi-service-test-mcp"
+set "PKG=service-test-simple"
 if /i "%ARCH%"=="x86" (
     set "BITS=32"
     set "OTHER=x64"
@@ -85,7 +85,7 @@ py -c "%PYANY%" >nul 2>&1 && set "FOUND_OTHER=1"
 python -c "%PYANY%" >nul 2>&1 && set "FOUND_OTHER=1"
 if defined FOUND_OTHER (
     echo [ERROR] This package is for %ARCH%, but this computer only has a Python of another architecture.
-    echo         Install with the archi-service-test-mcp-windows-%OTHER%.zip package instead,
+    echo         Install with the service-test-simple-windows-%OTHER%.zip package instead,
     echo         or install a %BITS%-bit Python 3.10 - 3.14.
     exit /b 14
 )

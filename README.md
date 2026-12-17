@@ -1,4 +1,4 @@
-# archi-service-test-mcp (`service-test-mcp`)
+# service-test-simple (`service-test-mcp`)
 
 **AI ajanlarının API ve servislere istek atıp yanıtları test edebildiği bir MCP sunucusu.** Ajan (VS Code'da GitHub Copilot ya da kurum içi bir LLM ile çalışan bağımsız ajan) MCP'ye bağlanır; herhangi bir API'ye veya servise (REST, SOAP/WCF, HTTP üzerinden çalışan her şey) isteği MCP aracılığıyla gönderir ve yanıtı alır. İsterse yanıt üzerinde assertion da yaptırır. **Assertion'ları MCP değerlendirir**, ajan yalnızca sonuçlarını alır; böylece geçti/kaldı kararı LLM'e değil, deterministik koda bağlıdır.
 
@@ -91,11 +91,11 @@ Hepsi isteğe bağlı; `mcp.json` içinde sunucunun `env` bölümüne yazılır.
 
 ## Kurulum ve VS Code
 
-1. Python'unuza uygun zip'i (`release/archi-service-test-mcp-windows-x64.zip` ya da `-x86.zip`) bir klasöre açın.
+1. Python'unuza uygun zip'i (`release/service-test-simple-windows-x64.zip` ya da `-x86.zip`) bir klasöre açın.
 2. Klasörü VS Code'da açın ve Copilot Chat → **Agent** moduna şunu yazın: `INSTALL_GUIDE.md dosyasını oku ve "Ajan için kurulum adımları" bölümünü sırayla uygula.` Ya da elle `install.cmd` çalıştırın.
 3. `Ctrl+Shift+P` → **MCP: Open User Configuration**:
    ```json
-   { "servers": { "archi-service-test": { "type": "stdio",
+   { "servers": { "service-test-simple": { "type": "stdio",
        "command": "${userHome}\\.service-test-mcp\\Scripts\\service-test-mcp.exe" } } }
    ```
 

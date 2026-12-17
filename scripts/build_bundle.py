@@ -1,11 +1,11 @@
 """Build the offline Windows install bundles:
 
-    release/archi-service-test-mcp-windows-x64.zip   (64-bit Python)
-    release/archi-service-test-mcp-windows-x86.zip   (32-bit Python)
+    release/service-test-simple-windows-x64.zip   (64-bit Python)
+    release/service-test-simple-windows-x86.zip   (32-bit Python)
 
     pip install uv && python scripts/build_bundle.py [x64|x86]
 
-Each zip contains the archi-service-test-mcp wheel, every dependency wheel for its architecture and
+Each zip contains the service-test-simple wheel, every dependency wheel for its architecture and
 CPython 3.10-3.14 (so installation works without internet), install.cmd, the agent install guide and the
 VS Code templates.
 """
@@ -23,10 +23,10 @@ from packaging.utils import canonicalize_name, parse_wheel_filename
 
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON_VERSIONS = ("3.10", "3.11", "3.12", "3.13", "3.14")
-TOP = "archi-service-test-mcp"
+TOP = "service-test-simple"
 
 # Packages that must be in every bundle (the Windows-only ones are the easy ones to lose).
-REQUIRED = ("archi-service-test-mcp", "mcp", "requests", "requests-ntlm", "requests-negotiate-sspi", "pywin32",
+REQUIRED = ("service-test-simple", "mcp", "requests", "requests-ntlm", "requests-negotiate-sspi", "pywin32",
             "cryptography", "sspilib", "click", "uvicorn", "pydantic-core")
 
 # arch -> (uv target triple, pip platform tag, extras to install)
@@ -88,7 +88,7 @@ def _pip(*args: str) -> None:
 
 def build(arch: str) -> Path:
     _, platform_tag, _ = ARCHES[arch]
-    out = ROOT / "release" / f"archi-service-test-mcp-windows-{arch}.zip"
+    out = ROOT / "release" / f"service-test-simple-windows-{arch}.zip"
     with tempfile.TemporaryDirectory() as tmp:
         wheelhouse = Path(tmp) / "wheelhouse"
         wheelhouse.mkdir()

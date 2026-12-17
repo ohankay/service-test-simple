@@ -78,7 +78,7 @@ class _Server(FastMCP):
         return await super().call_tool(name, arguments)
 
 
-mcp = _Server("archi-service-test", instructions=INSTRUCTIONS)
+mcp = _Server("service-test-simple", instructions=INSTRUCTIONS)
 RESULT_LIMIT = int(env_setting("STM_RESULT_CHARS", "STM_SONUC_SINIR", "8000") or 8000)
 KEPT_RESPONSES = 100
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)

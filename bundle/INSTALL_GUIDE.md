@@ -1,10 +1,10 @@
-# archi-service-test-mcp: Kurulum Rehberi (GitHub Copilot ajanı için)
+# service-test-simple: Kurulum Rehberi (GitHub Copilot ajanı için)
 
 ## Kullanıcı için (1 dakika)
 
-1. Python'unuza uygun zip'i indirin ve bir klasöre açın, örneğin `C:\Tools\archi-service-test-mcp`:
-   - **64-bit Python** (çoğu bilgisayar): `archi-service-test-mcp-windows-x64.zip`
-   - **32-bit Python**: `archi-service-test-mcp-windows-x86.zip`
+1. Python'unuza uygun zip'i indirin ve bir klasöre açın, örneğin `C:\Tools\service-test-simple`:
+   - **64-bit Python** (çoğu bilgisayar): `service-test-simple-windows-x64.zip`
+   - **32-bit Python**: `service-test-simple-windows-x86.zip`
 
    Hangisi olduğunu bilmiyorsanız: `py -c "import struct; print(struct.calcsize('P')*8)"` komutu `64` veya `32` yazar. Yanlış zip'i seçerseniz kurulum bunu söyler.
 2. VS Code'da **File → Open Folder** ile bu klasörü açın.
@@ -23,7 +23,7 @@ Gereksinimler: Windows 10/11 (64 veya 32 bit), Python 3.10–3.14. İnternet ger
 > Sen bu kurulumu yapan GitHub Copilot ajanısın. Adımları **sırayla** uygula. Her adımın sonucunu kullanıcıya kısa bir cümleyle bildir. Bir adım başarısız olursa sonraki adıma geçme; "Sorun giderme" bölümüne bak, çözemiyorsan kullanıcıya hatayı olduğu gibi göster.
 >
 > **Kesin kurallar:**
-> - Kullanıcının mevcut `mcp.json` dosyasındaki diğer sunuculara ve girdilere DOKUNMA; sadece `archi-service-test` sunucusunu ekle/güncelle.
+> - Kullanıcının mevcut `mcp.json` dosyasındaki diğer sunuculara ve girdilere DOKUNMA; sadece `service-test-simple` sunucusunu ekle/güncelle.
 > - Paketleri elle `pip install` ile KURMA; kurulum yalnızca `install.cmd` ile yapılır.
 
 ### Adım 1: Paketleri kur
@@ -44,7 +44,7 @@ Hedef dosya, **kullanıcı düzeyi**: `"$env:APPDATA\Code\User\mcp.json"` (Insid
 
 Şablon: `templates/mcp.json`.
 
-- **Dosya yoksa:** şablonun tamamıyla oluştur. **Dosya varsa:** `servers` altına yalnızca `"archi-service-test"` anahtarını ekle/güncelle.
+- **Dosya yoksa:** şablonun tamamıyla oluştur. **Dosya varsa:** `servers` altına yalnızca `"service-test-simple"` anahtarını ekle/güncelle.
 - `%USERPROFILE%\.service-test-mcp` dışında bir yere kurulduysa (`STM_INSTALL_HOME`), `command` alanına tam yolu yaz.
 - Kurum proxy'si, kendi sertifika otoritesi ya da gidilmemesi gereken adresler varsa sunucunun `env` bölümüne ekle: `STM_PROXY` (adres, `none` ya da `auto`), `STM_VERIFY_TLS` (CA dosyası yolu), `STM_BLOCKED_HOSTS` / `STM_ALLOWED_HOSTS` (ör. `*.prod.company.local`).
 
@@ -59,10 +59,10 @@ Kullanıcıya "API testleri için hazır bir custom agent ister misin?" diye sor
 
 ### Adım 4: Kullanıcıya son adımları söyle
 
-1. `Ctrl+Shift+P` → **MCP: List Servers** → **archi-service-test** → **Start Server**. Güven onayı gelirse **Trust** deyin.
-2. Copilot Chat → **Agent** modu → araç (🔧) simgesinde `archi-service-test` altında 3 araç görünmeli: `send_request`, `assert_response`, `check_connection`.
+1. `Ctrl+Shift+P` → **MCP: List Servers** → **service-test-simple** → **Start Server**. Güven onayı gelirse **Trust** deyin.
+2. Copilot Chat → **Agent** modu → araç (🔧) simgesinde `service-test-simple` altında 3 araç görünmeli: `send_request`, `assert_response`, `check_connection`.
 3. Denemek için demo servislerini ayrı bir terminalde başlatın: `& "$env:USERPROFILE\.service-test-mcp\Scripts\service-test-mcp.exe" --demo-server`. Sonra Copilot'a: **"http://127.0.0.1:8899/api/auth/token adresine POST at, body username demo password Demo123!; status 200 ve token_type Bearer olsun"**.
-4. Sorun olursa: **MCP: List Servers** → **archi-service-test** → **Show Output**.
+4. Sorun olursa: **MCP: List Servers** → **service-test-simple** → **Show Output**.
 
 Kurulum burada biter.
 
@@ -90,4 +90,4 @@ Kurulum burada biter.
 ## Güncelleme ve kaldırma
 
 - **Güncelleme:** Yeni zip'i açın ve `install.cmd`'yi tekrar çalıştırın; `mcp.json` değişmez.
-- **Kaldırma:** `%USERPROFILE%\.service-test-mcp` klasörünü silin ve `mcp.json` içinden `archi-service-test` girdisini kaldırın.
+- **Kaldırma:** `%USERPROFILE%\.service-test-mcp` klasörünü silin ve `mcp.json` içinden `service-test-simple` girdisini kaldırın.

@@ -17,7 +17,7 @@ TARGETS = (ROOT / ".github" / "agents" / "service-tester.agent.md",
            ROOT / "bundle" / "templates" / "service-tester.agent.md")
 FRONT_MATTER = """---
 description: API and service test expert - sends requests through the MCP and has the assertions evaluated there.
-tools: ['archi-service-test/*', 'edit', 'search', 'read']
+tools: ['service-test-simple/*', 'edit', 'search', 'read']
 ---
 <!-- Generated from src/service_test_mcp/prompts/service-tester.md by scripts/sync_agent_files.py - edit the source. -->
 """

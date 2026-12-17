@@ -1,6 +1,6 @@
 {
   "servers": {
-    "archi-service-test": {
+    "service-test-simple": {
       "type": "stdio",
       "command": "${userHome}\\.service-test-mcp\\Scripts\\service-test-mcp.exe"
     }
